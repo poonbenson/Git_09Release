@@ -1,4 +1,4 @@
-winTitlePrefix = 'BigKeeper_20261204a'
+winTitlePrefix = 'BigKeeper_20261216a'
 #winTitlePrefix = 'BigKeeper_20250810a - For Release'
 #This have to match the line in the launcher.bat lines, to keep launcher singleton:
 #taskkill /FI "WINDOWTITLE eq BigKeeper_*" /F
@@ -3568,11 +3568,11 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         # [task types, folder, target type, patterns, extensions], the three plural ones lists.
         # A line is TaskType|Folder|TargetType|Pattern|extension, where TaskType, Pattern and
         # extension take a comma separated list. Reserved words sit in <> : TargetType is <ALL>,
-        # <FILE> or <FOLDER>, and the TaskType <OTHERS> marks the rows for a Task Type the preset
-        # does not name. An <ALL> row needs no Pattern, a <FOLDER> row no extension. A line
-        # starting with # is a remark for the user. One file serves both the Shot and the Asset
-        # tab. The project selected in the comboBox is read, not currentProjWorkPath. An empty
-        # list when the project has no preset.
+        # <FILE>, <FOLDER> or <FOLDER_IDENTICALSUBS>, and the TaskType <OTHERS> marks the rows for
+        # a Task Type the preset does not name. An <ALL> row needs no Pattern, a <FOLDER> or
+        # <FOLDER_IDENTICALSUBS> row no extension. A line starting with # is a remark for the
+        # user. One file serves both the Shot and the Asset tab. The project selected in the
+        # comboBox is read, not currentProjWorkPath. An empty list when the project has no preset.
         presetFullName = os.path.join(self.subDict[self.selProjPath], bigSyncTaskPresetName)
         self.printEcho(presetFullName)
 
@@ -3879,7 +3879,9 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         # paths. The caller picks the rows. <ALL> takes the whole folder. <FILE> and <FOLDER> take
         # the files or the folders sitting directly in it whose name matches one of the row's
         # patterns, a <FILE> also needing one of the row's extensions (any extension when the row
-        # lists none).
+        # lists none). <FOLDER_IDENTICALSUBS> matches folders the same way, then takes the folders
+        # inside them, for a folder like comp's prerend where a version holds only the sub folders
+        # rendered that time. Files sitting directly in a matched folder are not taken.
         # In a pattern, <shotname> and <assetname> are the shot or asset folder's name, each only
         # ever handed in on its own tab. <taskname> is the task folder's own name, not its Task
         # Type, #### is a four digit version number and * is anything. Case is ignored in names,
@@ -3887,6 +3889,8 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         # inLatestCount keeps the newest that many version numbers of each row, 0 keeps them all.
         # Every name carrying a kept number goes, so v0012 and v0012_LayerMask, or the .nk and the
         # .ae of one version, count as one version. A name with no #### in its pattern always goes.
+        # A <FOLDER_IDENTICALSUBS> row counts them for each sub folder name on its own, so a sub
+        # folder last rendered in v0024 still goes from v0024 when the row is at v0028.
         # A folder the task does not have is skipped.
         taskPath = os.path.normpath(inTaskPath)
         taskName = os.path.basename(taskPath)
@@ -3903,7 +3907,7 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
                     collectedItems.append(folderPath)
                 continue
 
-            if targetType not in ['<FILE>', '<FOLDER>']:
+            if targetType not in ['<FILE>', '<FOLDER>', '<FOLDER_IDENTICALSUBS>']:
                 println('bigSyncTaskPreset.txt : unknown TargetType < {} > for folder < {} >, row skipped.'.format(targetType, folderName))
                 continue
 
@@ -3948,13 +3952,27 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
                             matchedEntries.append([None, eachPath])
                         break
 
-            versionNumbers = sorted(set(eachNumber for eachNumber, eachPath in matchedEntries if eachNumber is not None), reverse=True)
-            if inLatestCount > 0:
-                versionNumbers = versionNumbers[:inLatestCount]
+            # The newest versions are counted inside each group : the whole row is one group, but a
+            # <FOLDER_IDENTICALSUBS> row has one for every sub folder name.
+            entryGroups = [matchedEntries]
+            if targetType == '<FOLDER_IDENTICALSUBS>':
+                subEntries = []
+                for eachNumber, eachPath in matchedEntries:
+                    for eachSubName in os.listdir(eachPath):
+                        eachSubPath = os.path.join(eachPath, eachSubName)
+                        if os.path.isdir(eachSubPath):
+                            subEntries.append([eachNumber, eachSubPath])
+                subNames = sorted(set(os.path.basename(eachPath).lower() for eachNumber, eachPath in subEntries))
+                entryGroups = [[eachEntry for eachEntry in subEntries if os.path.basename(eachEntry[1]).lower() == eachSubName] for eachSubName in subNames]
 
-            for eachNumber, eachPath in matchedEntries:
-                if (eachNumber is None or eachNumber in versionNumbers) and eachPath not in collectedItems:
-                    collectedItems.append(eachPath)
+            for eachGroup in entryGroups:
+                versionNumbers = sorted(set(eachNumber for eachNumber, eachPath in eachGroup if eachNumber is not None), reverse=True)
+                if inLatestCount > 0:
+                    versionNumbers = versionNumbers[:inLatestCount]
+
+                for eachNumber, eachPath in eachGroup:
+                    if (eachNumber is None or eachNumber in versionNumbers) and eachPath not in collectedItems:
+                        collectedItems.append(eachPath)
 
         self.printEcho(collectedItems)
 
