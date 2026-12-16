@@ -1,4 +1,4 @@
-winTitlePrefix = 'BigKeeper_20261216a'
+winTitlePrefix = 'BigKeeper_20261216b'
 #winTitlePrefix = 'BigKeeper_20250810a - For Release'
 #This have to match the line in the launcher.bat lines, to keep launcher singleton:
 #taskkill /FI "WINDOWTITLE eq BigKeeper_*" /F
@@ -3853,6 +3853,7 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
             if folderMode == 'entireTask':
                 folderText = 'Entire Task Folder'
                 itemRows = [[folderText, inTaskPath, True]]
+                newestVersionFolders = []
             else:
                 if folderMode == 'usePreset':
                     folderText = 'Pre-Defined Folders (use Preset)'
@@ -3863,7 +3864,12 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
                     QMessageBox.information(dialog, 'message', 'Send to BigSync\n\nNothing in this task matches {} :\n\n{}'.format(bigSyncTaskPresetName, inTaskPath))
                     continue
 
-            sendItems = self.bigSyncSendReview(inTaskLabel, inTaskPath, targetSite, itemRows)
+                # The version folders a <FOLDER_IDENTICALSUBS> row would pick as a plain <FOLDER>
+                # one, for the only v#### side of the review's slider.
+                versionRows = [[taskTypes, folderName, '<FOLDER>', patterns, extensions] for taskTypes, folderName, targetType, patterns, extensions in presetRowsChoose() if targetType == '<FOLDER_IDENTICALSUBS>']
+                newestVersionFolders = self.bigSyncTaskItemsCollect(inTaskPath, latestCount, versionRows)
+
+            sendItems = self.bigSyncSendReview(inTaskLabel, inTaskPath, targetSite, itemRows, newestVersionFolders)
             if sendItems != []:
                 return (targetSite, folderText, latestCount, saveMode, sendItems)
 
@@ -4003,7 +4009,7 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         return itemRows
 
 
-    def bigSyncSendReview(self, inTaskLabel, inTaskPath, inTargetSite, inItemRows):
+    def bigSyncSendReview(self, inTaskLabel, inTaskPath, inTargetSite, inItemRows, inNewestVersionFolders):
         println('\ndef >>>>> bigSyncSendReview')
 
         # The last look before BigSync opens : every item that can go, with where it came from and
@@ -4013,6 +4019,11 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         # OK stays disabled while nothing is ticked, so an empty list always means Back.
         # inItemRows holds [from, full path, ticked] rows. A path inside the task shows relative to
         # it, with the full path in its tooltip.
+        # Task with <Identical Subs> has one slider for each folder a <FOLDER_IDENTICALSUBS> row
+        # listed, and is left out when there is none. with Identical Subs ticks all its rows, only
+        # v#### just the ones sitting in inNewestVersionFolders, the version folders Versions picks
+        # on its own. Moving the slider ticks that folder's rows again, whatever was ticked by hand,
+        # and touches no other row. It greys out when both sides tick the same rows.
         dialog = QDialog(self)
         dialog.setWindowTitle('Send to BigSync - Review')
         dialog.resize(900, 480)
@@ -4036,6 +4047,11 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         addLayout.addStretch()
         addLayout.addWidget(countLabel)
         dialogLayout.addLayout(addLayout)
+
+        identicalSubsGroupBox = QGroupBox('Task with <Identical Subs>')
+        identicalSubsLayout = QGridLayout(identicalSubsGroupBox)
+        identicalSubsLayout.setColumnStretch(4, 1)
+        dialogLayout.addWidget(identicalSubsGroupBox)
         dialogLayout.addSpacing(8)
 
         buttonLayout = QHBoxLayout()
@@ -4098,8 +4114,47 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
             itemTree.resizeColumnToContents(0)
             countRefresh()
 
+        # The side the slider points to reads bold, as in the Send to BigSync window.
+        def identicalSubsRowAdd(inRowIndex, inFolderName):
+            folderItems = [treeItem for treeItem in treeItemsRead() if treeItem.text(2).split('|')[1:] == [inFolderName, '<FOLDER_IDENTICALSUBS>']]
+            newestCount = len([treeItem for treeItem in folderItems if os.path.dirname(treeItem.data(0, Qt.UserRole)) in inNewestVersionFolders])
+
+            identicalSubsLabel = QLabel('with Identical Subs')
+            versionSlider = QSlider(Qt.Horizontal)
+            versionSlider.setRange(0, 1)
+            versionSlider.setPageStep(1)
+            versionSlider.setFixedWidth(48)
+            versionSlider.setEnabled(newestCount != len(folderItems))
+            onlyVersionLabel = QLabel('only v####')
+
+            def versionSliderRefresh(inValue):
+                for eachValue, eachLabel in enumerate([identicalSubsLabel, onlyVersionLabel]):
+                    labelFont = eachLabel.font()
+                    labelFont.setBold(eachValue == inValue)
+                    eachLabel.setFont(labelFont)
+                for treeItem in folderItems:
+                    if inValue == 0 or os.path.dirname(treeItem.data(0, Qt.UserRole)) in inNewestVersionFolders:
+                        treeItem.setCheckState(0, Qt.Checked)
+                    else:
+                        treeItem.setCheckState(0, Qt.Unchecked)
+
+            versionSliderRefresh(0)
+            versionSlider.valueChanged.connect(versionSliderRefresh)
+
+            for columnIndex, eachWidget in enumerate([QLabel(inFolderName), identicalSubsLabel, versionSlider, onlyVersionLabel]):
+                identicalSubsLayout.addWidget(eachWidget, inRowIndex, columnIndex)
+
         for eachFrom, eachFullPath, eachTicked in inItemRows:
             itemAdd(eachFrom, eachFullPath, eachTicked)
+
+        identicalSubsFolderNames = []
+        for eachFrom, eachFullPath, eachTicked in inItemRows:
+            if eachFrom.endswith('|<FOLDER_IDENTICALSUBS>') and eachFrom.split('|')[1] not in identicalSubsFolderNames:
+                identicalSubsFolderNames.append(eachFrom.split('|')[1])
+        for rowIndex, eachFolderName in enumerate(identicalSubsFolderNames):
+            identicalSubsRowAdd(rowIndex, eachFolderName)
+        identicalSubsGroupBox.setVisible(identicalSubsFolderNames != [])
+
         for eachColumn in range(itemTree.columnCount()):
             itemTree.resizeColumnToContents(eachColumn)
         countRefresh()
