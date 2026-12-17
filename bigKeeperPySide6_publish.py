@@ -1,4 +1,4 @@
-winTitlePrefix = 'BigKeeper_20261216b'
+winTitlePrefix = 'BigKeeper_20261217a'
 #winTitlePrefix = 'BigKeeper_20250810a - For Release'
 #This have to match the line in the launcher.bat lines, to keep launcher singleton:
 #taskkill /FI "WINDOWTITLE eq BigKeeper_*" /F
@@ -205,6 +205,11 @@ bigSyncSenderBatPath = r'N:\bpPipeline\bigSync\scripts\sender.bat'
 # Opens BigSync's sender window. Send to BigSync hands it the target site, --list=<send list>
 # and --note=<job name>.
 
+mapVDrivePathFilePath = r'C:\localScript\mapVDrivePath.txt'
+# The folder this machine substs as V: when the Launcher's MapV is pressed. A machine without
+# the file greys out MapV, > and Sync V.
+updateVDriveBatPath = r'C:\localScript\updateV_drive.bat'
+# This machine's own V: sync loop, started by Sync V. A machine without it greys out Sync V.
 
 visualBoardStorageRootPath = r'K:\z_VisualBoard'
 # Every Visual Board lives here, mirroring the project tree under its own project folder :
@@ -374,6 +379,9 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         self.label_houdiniIcon.setPixmap(QPixmap(os.path.join(iconPath, 'houdini.png')))
         self.label_houdiniIcon.setScaledContents(True)
 
+        self.label_DaVinciIcon.setPixmap(QPixmap(os.path.join(iconPath, 'davinci.png')))
+        self.label_DaVinciIcon.setScaledContents(True)
+
         self.horizontalSlider_echoSwitch.setRange(0,2)
         #self.horizontalSlider_echoSwitch.valueChanged.connect(self.printEcho)
         self.horizontalSlider_echoSwitch.valueChanged.connect(self.printEchoUIFeedback)
@@ -496,13 +504,17 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         self.pushButton_hieroPlayerOther.clicked.connect(self.launchStudioEnvNukeStudioHieroOther)
         self.pushButton_hieroPlayerOther.setText(self.envRead('HIERO', 'batFolderPathLabel'))
 
-        self.pushButton_dailyFolder.clicked.connect(self.launchDailyFolder)
+        self.pushButton_launchDaVinci.clicked.connect(self.launchStudioEnvDaVinci)
+        self.pushButton_launchDaVinci.setText(self.envRead('DAVINCI', 'label'))
+        self.pushButton_mapV.clicked.connect(self.vDriveMap)
+        self.pushButton_mapVOther.clicked.connect(self.vDriveOpen)
+        self.pushButton_SyncV.clicked.connect(self.vDriveSync)
+        self.vDriveButtonsRefresh()
+
         self.pushButton_dailyFolder2.clicked.connect(self.launchDailyFolder)
 
         self.pushButton_LaunchCpuCoreController.clicked.connect(lambda: self.deadlineCoreOverride())
         self.pushButton_LaunchCpuCoreController.setText('Deadline CPU\nController')
-        self.pushButton_LaunchGpuCoreController.clicked.connect(lambda: self.deadlineCoreOverrideGPU())
-        self.pushButton_LaunchGpuCoreController.setText('Deadline GPU\nController')
 
 
         self.checkBox.toggled.connect(self.publicGmailCheckBoxAction)
@@ -1183,6 +1195,82 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
     def launchStudioEnvHoudiniFolder(self):
         theCmd = self.envRead('HOUDINI', 'batFolderPath')
         os.startfile(theCmd)
+
+    def launchStudioEnvDaVinci(self):
+        theCmd = 'start {}'.format(os.path.join(self.envRead('DAVINCI', 'batPath'), 'studioEnv.bat'))
+        println(theCmd)
+        os.system(theCmd)
+
+    def vDriveButtonsRefresh(self):
+        println('\ndef >>>>> vDriveButtonsRefresh')
+
+        # MapV, > and Sync V only work on a machine with its own mapVDrivePath.txt, and Sync V also
+        # needs that machine's updateV_drive.bat. Each tooltip says what its button runs, or what
+        # this machine is missing.
+        mapVDriveReady = os.path.isfile(mapVDrivePathFilePath)
+        syncVDriveReady = mapVDriveReady and os.path.isfile(updateVDriveBatPath)
+        self.pushButton_mapV.setEnabled(mapVDriveReady)
+        self.pushButton_mapVOther.setEnabled(mapVDriveReady)
+        self.pushButton_SyncV.setEnabled(syncVDriveReady)
+
+        if mapVDriveReady:
+            self.pushButton_mapV.setToolTip('subst V: {}'.format(self.vDriveTargetRead()))
+            self.pushButton_mapVOther.setToolTip('Open V:')
+        else:
+            self.pushButton_mapV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
+            self.pushButton_mapVOther.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
+        if syncVDriveReady:
+            self.pushButton_SyncV.setToolTip(updateVDriveBatPath)
+        elif mapVDriveReady:
+            self.pushButton_SyncV.setToolTip('This machine has no {}'.format(updateVDriveBatPath))
+        else:
+            self.pushButton_SyncV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
+
+    def vDriveTargetRead(self):
+        println('\ndef >>>>> vDriveTargetRead')
+
+        # The folder in this machine's mapVDrivePath.txt, without the spaces, line breaks or quotes
+        # around it. Notepad may save it with a BOM, which utf-8-sig drops.
+        with open(mapVDrivePathFilePath, 'r', encoding='utf-8-sig') as pathFile:
+            return pathFile.read().strip().strip('"').strip()
+
+    def vDriveMap(self):
+        println('\ndef >>>>> vDriveMap')
+
+        # The same two subst lines as the old mapVDrive.py : drop whatever V: is, then subst it to
+        # the folder in mapVDrivePath.txt. The first fails when there is no V: yet, which is fine.
+        # The second says why it failed, e.g. Path not found, and that goes in the message.
+        vDriveTarget = self.vDriveTargetRead()
+        subprocess.run('subst V: /D', shell=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        substResult = subprocess.run('subst V: "{}"'.format(vDriveTarget), shell=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        if substResult.returncode == 0:
+            self.printEcho('V: -> {}'.format(vDriveTarget))
+        else:
+            QMessageBox.warning(self, 'message', 'MapV\n\nsubst V: "{}" failed :\n\n{}'.format(vDriveTarget, (substResult.stdout + substResult.stderr).strip()))
+
+    def vDriveOpen(self):
+        println('\ndef >>>>> vDriveOpen')
+
+        if os.path.isdir('V:\\'):
+            os.startfile('V:\\')
+        else:
+            QMessageBox.information(self, 'message', 'V: is not mapped yet.\n\nPress MapV first.')
+
+    def vDriveSync(self):
+        println('\ndef >>>>> vDriveSync')
+
+        # updateV_drive.bat loops for good, so a second click would start a second copy. A running
+        # one is found by the command line of its cmd.exe, which holds the bat's name in a console
+        # window or in Windows Terminal alike, so the bat needs no title line.
+        queryCommand = 'Get-CimInstance Win32_Process -Filter "Name=\'cmd.exe\'" | ForEach-Object { $_.CommandLine }'
+        queryResult = subprocess.run(['powershell', '-NoProfile', '-Command', queryCommand], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        if os.path.basename(updateVDriveBatPath).lower() in queryResult.stdout.lower():
+            QMessageBox.information(self, 'message', 'Sync V\n\n{} is already running.'.format(updateVDriveBatPath))
+            return
+
+        theCmd = 'start "" "{}"'.format(updateVDriveBatPath)
+        println(theCmd)
+        os.system(theCmd)
 
     def launchDailyFolder(self):
         dailyPath = os.path.join(self.subDict[self.selProjPath], 'daily')
