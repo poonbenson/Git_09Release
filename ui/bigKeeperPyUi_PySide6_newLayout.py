@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 ################################################################################
-## Form generated from reading UI file 'bigKeeperPyUi_PySide6_newLayout_v164.ui'
+## Form generated from reading UI file 'bigKeeperPyUi_PySide6_newLayout_v165.ui'
 ##
 ## Created by: Qt User Interface Compiler version 6.9.0
 ##
@@ -605,7 +605,7 @@ class Ui_MainWindow(object):
         self.pushButton_hieroPlayerOther.setGeometry(QRect(320, 60, 16, 41))
         self.pushButton_LaunchCpuCoreController = QPushButton(self.groupBox)
         self.pushButton_LaunchCpuCoreController.setObjectName(u"pushButton_LaunchCpuCoreController")
-        self.pushButton_LaunchCpuCoreController.setGeometry(QRect(60, 170, 91, 31))
+        self.pushButton_LaunchCpuCoreController.setGeometry(QRect(60, 170, 121, 31))
         self.pushButton_LaunchCpuCoreController.setFont(font7)
         self.pushButton_LaunchMayaLegacySelection = QPushButton(self.groupBox)
         self.pushButton_LaunchMayaLegacySelection.setObjectName(u"pushButton_LaunchMayaLegacySelection")
@@ -624,7 +624,7 @@ class Ui_MainWindow(object):
         self.pushButton_mapV.setFont(font7)
         self.label_DaVinciIcon = QLabel(self.groupBox)
         self.label_DaVinciIcon.setObjectName(u"label_DaVinciIcon")
-        self.label_DaVinciIcon.setGeometry(QRect(10, 130, 41, 41))
+        self.label_DaVinciIcon.setGeometry(QRect(10, 140, 31, 31))
         self.pushButton_SyncV = QPushButton(self.groupBox)
         self.pushButton_SyncV.setObjectName(u"pushButton_SyncV")
         self.pushButton_SyncV.setGeometry(QRect(120, 140, 61, 31))
@@ -636,6 +636,10 @@ class Ui_MainWindow(object):
         self.pushButton_mapVOther = QPushButton(self.groupBox)
         self.pushButton_mapVOther.setObjectName(u"pushButton_mapVOther")
         self.pushButton_mapVOther.setGeometry(QRect(100, 140, 16, 31))
+        self.pushButton_unmapV = QPushButton(self.groupBox)
+        self.pushButton_unmapV.setObjectName(u"pushButton_unmapV")
+        self.pushButton_unmapV.setGeometry(QRect(260, 150, 71, 21))
+        self.pushButton_unmapV.setFont(font7)
         self.pushButton_LaunchNuke13_0_v2.raise_()
         self.pushButton_LaunchNukeStudio13_0_v2.raise_()
         self.pushButton_LaunchNukeX13_0_v2.raise_()
@@ -658,6 +662,7 @@ class Ui_MainWindow(object):
         self.pushButton_SyncV.raise_()
         self.pushButton_launchDaVinci.raise_()
         self.pushButton_mapVOther.raise_()
+        self.pushButton_unmapV.raise_()
 
         self.verticalLayout_11.addWidget(self.groupBox)
 
@@ -1688,6 +1693,10 @@ class Ui_MainWindow(object):
         self.pushButton_mapVOther.setToolTip(QCoreApplication.translate("MainWindow", u"pushButton_mapVOther", None))
 #endif // QT_CONFIG(tooltip)
         self.pushButton_mapVOther.setText(QCoreApplication.translate("MainWindow", u">", None))
+#if QT_CONFIG(tooltip)
+        self.pushButton_unmapV.setToolTip(QCoreApplication.translate("MainWindow", u"pushButton_unmapV", None))
+#endif // QT_CONFIG(tooltip)
+        self.pushButton_unmapV.setText(QCoreApplication.translate("MainWindow", u"unmountV", None))
         self.tabWidget_2.setTabText(self.tabWidget_2.indexOf(self.tabLauncher), QCoreApplication.translate("MainWindow", u"Launcher", None))
 #if QT_CONFIG(tooltip)
         self.pushButton_miscCookbook.setToolTip(QCoreApplication.translate("MainWindow", u"pushButton_genWritePrerend", None))

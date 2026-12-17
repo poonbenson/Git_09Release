@@ -1,4 +1,4 @@
-winTitlePrefix = 'BigKeeper_20261217a'
+winTitlePrefix = 'BigKeeper_20261217b'
 #winTitlePrefix = 'BigKeeper_20250810a - For Release'
 #This have to match the line in the launcher.bat lines, to keep launcher singleton:
 #taskkill /FI "WINDOWTITLE eq BigKeeper_*" /F
@@ -509,12 +509,13 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         self.pushButton_mapV.clicked.connect(self.vDriveMap)
         self.pushButton_mapVOther.clicked.connect(self.vDriveOpen)
         self.pushButton_SyncV.clicked.connect(self.vDriveSync)
+        self.pushButton_unmapV.clicked.connect(self.vDriveUnmap)
         self.vDriveButtonsRefresh()
 
         self.pushButton_dailyFolder2.clicked.connect(self.launchDailyFolder)
 
-        self.pushButton_LaunchCpuCoreController.clicked.connect(lambda: self.deadlineCoreOverride())
-        self.pushButton_LaunchCpuCoreController.setText('Deadline CPU\nController')
+        self.pushButton_LaunchCpuCoreController.clicked.connect(self.launchStudioEnvDeadline)
+        self.pushButton_LaunchCpuCoreController.setText(self.envRead('DEADLINE', 'label'))
 
 
         self.checkBox.toggled.connect(self.publicGmailCheckBoxAction)
@@ -916,15 +917,6 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
             println(i.text())'''
 
 
-    def deadlineCoreOverride(self):
-        subprocess.call(r'python N:\bpPipeline\miscScriptTools\deadline_cmd\get_cmd_output_deadlineInfo_publish.py', shell=True)
-        #os.system(r'N:\bpPipeline\miscScriptTools\deadline_cmd\get_cmd_output_deadlineInfo_publish.py')
-
-
-    def deadlineCoreOverrideGPU(self):
-        subprocess.call(r'python N:\bpPipeline\miscScriptTools\deadline_cmd\get_cmd_output_deadlineInfo_Gpu_publish.py', shell=True)
-
-
 
     def envRead(self, inSection, inKey):
         println('\ndef >>>>> envRead')
@@ -1201,24 +1193,32 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         println(theCmd)
         os.system(theCmd)
 
+    def launchStudioEnvDeadline(self):
+        theCmd = 'start {}'.format(os.path.join(self.envRead('DEADLINE', 'batPath'), 'studioEnv.bat'))
+        println(theCmd)
+        os.system(theCmd)
+
     def vDriveButtonsRefresh(self):
         println('\ndef >>>>> vDriveButtonsRefresh')
 
-        # MapV, > and Sync V only work on a machine with its own mapVDrivePath.txt, and Sync V also
-        # needs that machine's updateV_drive.bat. Each tooltip says what its button runs, or what
-        # this machine is missing.
+        # MapV, >, unmountV and Sync V only work on a machine with its own mapVDrivePath.txt, and
+        # Sync V also needs that machine's updateV_drive.bat. Each tooltip says what its button
+        # runs, or what this machine is missing.
         mapVDriveReady = os.path.isfile(mapVDrivePathFilePath)
         syncVDriveReady = mapVDriveReady and os.path.isfile(updateVDriveBatPath)
         self.pushButton_mapV.setEnabled(mapVDriveReady)
         self.pushButton_mapVOther.setEnabled(mapVDriveReady)
+        self.pushButton_unmapV.setEnabled(mapVDriveReady)
         self.pushButton_SyncV.setEnabled(syncVDriveReady)
 
         if mapVDriveReady:
             self.pushButton_mapV.setToolTip('subst V: {}'.format(self.vDriveTargetRead()))
             self.pushButton_mapVOther.setToolTip('Open V:')
+            self.pushButton_unmapV.setToolTip('subst V: /D')
         else:
             self.pushButton_mapV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
             self.pushButton_mapVOther.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
+            self.pushButton_unmapV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
         if syncVDriveReady:
             self.pushButton_SyncV.setToolTip(updateVDriveBatPath)
         elif mapVDriveReady:
@@ -1271,6 +1271,17 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
         theCmd = 'start "" "{}"'.format(updateVDriveBatPath)
         println(theCmd)
         os.system(theCmd)
+
+    def vDriveUnmap(self):
+        println('\ndef >>>>> vDriveUnmap')
+
+        # subst V: /D only drops a V: that subst made. With no V:, or a V: that is a real or network
+        # drive, subst says why it failed, e.g. Invalid parameter, and that goes in the message.
+        substResult = subprocess.run('subst V: /D', shell=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        if substResult.returncode == 0:
+            self.printEcho('V: unmapped')
+        else:
+            QMessageBox.warning(self, 'message', 'unmountV\n\nsubst V: /D failed :\n\n{}'.format((substResult.stdout + substResult.stderr).strip()))
 
     def launchDailyFolder(self):
         dailyPath = os.path.join(self.subDict[self.selProjPath], 'daily')
