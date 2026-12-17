@@ -1,4 +1,4 @@
-winTitlePrefix = 'BigKeeper_20261217b'
+winTitlePrefix = 'BigKeeper_20261217c'
 #winTitlePrefix = 'BigKeeper_20250810a - For Release'
 #This have to match the line in the launcher.bat lines, to keep launcher singleton:
 #taskkill /FI "WINDOWTITLE eq BigKeeper_*" /F
@@ -207,9 +207,13 @@ bigSyncSenderBatPath = r'N:\bpPipeline\bigSync\scripts\sender.bat'
 
 mapVDrivePathFilePath = r'C:\localScript\mapVDrivePath.txt'
 # The folder this machine substs as V: when the Launcher's MapV is pressed. A machine without
-# the file greys out MapV, > and Sync V.
-updateVDriveBatPath = r'C:\localScript\updateV_drive.bat'
-# This machine's own V: sync loop, started by Sync V. A machine without it greys out Sync V.
+# the file greys out MapV, >, unmountV and Sync V.
+syncVDriveIntervalSeconds = 30
+# Sync V copies the selected project's vOutput folder onto V: again after this many seconds.
+syncVDriveExcludeFolderNames = ['davinceResolve']
+# Folders right inside vOutput that Sync V never copies : robocopy /XD.
+syncVDriveExcludeFilePatterns = ['*.tmp', '*.temp']
+# Files Sync V never copies : robocopy /XF.
 
 visualBoardStorageRootPath = r'K:\z_VisualBoard'
 # Every Visual Board lives here, mirroring the project tree under its own project folder :
@@ -1201,30 +1205,18 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
     def vDriveButtonsRefresh(self):
         println('\ndef >>>>> vDriveButtonsRefresh')
 
-        # MapV, >, unmountV and Sync V only work on a machine with its own mapVDrivePath.txt, and
-        # Sync V also needs that machine's updateV_drive.bat. Each tooltip says what its button
-        # runs, or what this machine is missing.
+        # MapV, >, unmountV and Sync V only work on a machine with its own mapVDrivePath.txt. Each
+        # tooltip says what its button does, or that this machine has no such file.
         mapVDriveReady = os.path.isfile(mapVDrivePathFilePath)
-        syncVDriveReady = mapVDriveReady and os.path.isfile(updateVDriveBatPath)
-        self.pushButton_mapV.setEnabled(mapVDriveReady)
-        self.pushButton_mapVOther.setEnabled(mapVDriveReady)
-        self.pushButton_unmapV.setEnabled(mapVDriveReady)
-        self.pushButton_SyncV.setEnabled(syncVDriveReady)
+        for eachButton in [self.pushButton_mapV, self.pushButton_mapVOther, self.pushButton_unmapV, self.pushButton_SyncV]:
+            eachButton.setEnabled(mapVDriveReady)
+            eachButton.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
 
         if mapVDriveReady:
             self.pushButton_mapV.setToolTip('subst V: {}'.format(self.vDriveTargetRead()))
             self.pushButton_mapVOther.setToolTip('Open V:')
             self.pushButton_unmapV.setToolTip('subst V: /D')
-        else:
-            self.pushButton_mapV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
-            self.pushButton_mapVOther.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
-            self.pushButton_unmapV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
-        if syncVDriveReady:
-            self.pushButton_SyncV.setToolTip(updateVDriveBatPath)
-        elif mapVDriveReady:
-            self.pushButton_SyncV.setToolTip('This machine has no {}'.format(updateVDriveBatPath))
-        else:
-            self.pushButton_SyncV.setToolTip('This machine has no {}'.format(mapVDrivePathFilePath))
+            self.pushButton_SyncV.setToolTip("Copy the selected project's vOutput folder onto V: every {} seconds".format(syncVDriveIntervalSeconds))
 
     def vDriveTargetRead(self):
         println('\ndef >>>>> vDriveTargetRead')
@@ -1259,18 +1251,59 @@ class BigMainWindow(UiPy.Ui_MainWindow, QMainWindow):
     def vDriveSync(self):
         println('\ndef >>>>> vDriveSync')
 
-        # updateV_drive.bat loops for good, so a second click would start a second copy. A running
-        # one is found by the command line of its cmd.exe, which holds the bat's name in a console
-        # window or in Windows Terminal alike, so the bat needs no title line.
-        queryCommand = 'Get-CimInstance Win32_Process -Filter "Name=\'cmd.exe\'" | ForEach-Object { $_.CommandLine }'
-        queryResult = subprocess.run(['powershell', '-NoProfile', '-Command', queryCommand], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        if os.path.basename(updateVDriveBatPath).lower() in queryResult.stdout.lower():
-            QMessageBox.information(self, 'message', 'Sync V\n\n{} is already running.'.format(updateVDriveBatPath))
+        # Copies the vOutput folder of the project picked in the comboBox, from its
+        # bigPathsProject.ini, onto V: every syncVDriveIntervalSeconds. The loop runs in a
+        # PowerShell window of its own, so it goes on after BigKeeper closes and stops when that
+        # window is closed. Each round ends with a line saying so, then timeout counts down to the
+        # next one, and any key starts it at once.
+        # The window title, Sync V : <vOutput>, sits in the command line of its powershell.exe,
+        # which is how a running one is found again, its '' read back as '. Two of them would copy
+        # two projects onto one V:, so a second one never opens.
+        projectIniPath = os.path.join(self.subDict[self.selProjPath], 'bigPathsProject.ini')
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(projectIniPath)
+        sourceFolder = config.get('BIGPATHS', 'vOutput', fallback='').strip()
+        if sourceFolder == '' or not os.path.isdir(sourceFolder):
+            QMessageBox.information(self, 'message', 'Sync V\n\nThis project has no vOutput folder :\n\n{}\n\nvOutput = {}'.format(os.path.normpath(projectIniPath), sourceFolder))
+            return
+        sourceFolder = os.path.normpath(sourceFolder)
+
+        if not os.path.isdir('V:\\'):
+            QMessageBox.information(self, 'message', 'Sync V\n\nV: is not mapped yet.\n\nPress MapV first.')
             return
 
-        theCmd = 'start "" "{}"'.format(updateVDriveBatPath)
-        println(theCmd)
-        os.system(theCmd)
+        queryCommand = 'Get-CimInstance Win32_Process -Filter "Name=\'powershell.exe\'" | ForEach-Object { $_.CommandLine }'
+        queryResult = subprocess.run(['powershell', '-NoProfile', '-Command', queryCommand], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        runningSourceFolders = [eachFolder.replace("''", "'") for eachFolder in re.findall(r"Sync V : ((?:[^']|'')*)'", queryResult.stdout)]
+        if sourceFolder.lower() in [eachFolder.lower() for eachFolder in runningSourceFolders]:
+            QMessageBox.information(self, 'message', 'Sync V\n\nAlready running for :\n\n{}'.format(sourceFolder))
+            return
+        if runningSourceFolders != []:
+            QMessageBox.information(self, 'message', 'Sync V\n\nAnother Sync V window is copying onto V: :\n\n{}\n\nClose that window first.'.format('\n'.join(runningSourceFolders)))
+            return
+
+        # PowerShell takes a path in single quotes as it is, with a ' inside written twice.
+        quotedSource = sourceFolder.replace("'", "''")
+        excludeFolders = ' '.join("'{}'".format(os.path.join(sourceFolder, eachName).replace("'", "''")) for eachName in syncVDriveExcludeFolderNames)
+        loopScript = '\n'.join([
+            "$host.UI.RawUI.WindowTitle = 'Sync V : {}'".format(quotedSource),
+            'while ($true) {',
+            "    robocopy '{}' 'V:' /E /IT /R:3 /W:5 /XD {} /XF {}".format(quotedSource, excludeFolders, ' '.join(syncVDriveExcludeFilePatterns)),
+            '    $robocopyExitCode = $LASTEXITCODE',
+            "    Write-Host ''",
+            "    Write-Host ('=' * 72)",
+            '    if ($robocopyExitCode -ge 8) {',
+            "        Write-Host ('  Sync Loop completed with errors (robocopy exit ' + $robocopyExitCode + ')   ' + (Get-Date -Format 'HH:mm:ss'))",
+            '    } else {',
+            "        Write-Host ('  Sync Loop completed   ' + (Get-Date -Format 'HH:mm:ss'))",
+            '    }',
+            "    Write-Host '  Waiting for next loop....'",
+            "    Write-Host ('=' * 72)",
+            "    Write-Host ''",
+            '    timeout /t {}'.format(syncVDriveIntervalSeconds),
+            '}'])
+        subprocess.Popen(['powershell', '-NoProfile', '-Command', loopScript], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        self.printEcho('Sync V : {} -> V:'.format(sourceFolder))
 
     def vDriveUnmap(self):
         println('\ndef >>>>> vDriveUnmap')
